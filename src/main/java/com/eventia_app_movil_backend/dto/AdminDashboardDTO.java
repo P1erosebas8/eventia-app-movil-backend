@@ -44,6 +44,7 @@ public class AdminDashboardDTO {
         private Integer currentAvailableStock;
         private Integer ticketsSold;
         private Integer percentSold;
+        private Double revenue;
     }
 }
 
