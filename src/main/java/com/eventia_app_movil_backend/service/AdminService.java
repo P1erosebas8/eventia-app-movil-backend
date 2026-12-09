@@ -111,6 +111,7 @@ public class AdminService {
                 .filter(Event::isActive)
                 .map(e -> {
                     int sold = eventTicketsMap.getOrDefault(e.getId(), 0);
+                    double rev = eventRevenueMap.getOrDefault(e.getId(), 0.0);
                     int currentAvailable = 0;
                     if (e.getTicketTypes() != null) {
                         for (TicketType tt : e.getTicketTypes()) {
@@ -131,6 +132,7 @@ public class AdminService {
                             .currentAvailableStock(currentAvailable)
                             .ticketsSold(sold)
                             .percentSold(percent)
+                            .revenue(Math.round(rev * 100.0) / 100.0)
                             .build();
                 })
                 .collect(Collectors.toList());
