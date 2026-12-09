@@ -46,6 +46,13 @@ public class Event {
     @Column(name = "location", nullable = false)
     private String location;
 
+    @Column(name = "city", length = 120)
+    private String city;
+
+    @Builder.Default
+    @Column(name = "featured", nullable = false)
+    private boolean featured = false;
+
     @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
