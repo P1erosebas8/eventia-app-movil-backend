@@ -21,9 +21,24 @@ public class OrderService {
     private final TicketRepository ticketRepository;
     private final TicketTypeRepository ticketTypeRepository;
     private final UserRepository userRepository;
+    private final PaymentService paymentService;
 
     @Transactional
     public OrderResponse createOrder(OrderRequest request, String authenticatedEmail) {
+        // 1. Validar que el pago haya sido aprobado antes de crear la orden como PAID
+        boolean explicitlyRejected = Boolean.FALSE.equals(request.getPaymentApproved())
+                || (request.getPaymentStatus() != null
+                && !request.getPaymentStatus().equalsIgnoreCase("PAID")
+                && !request.getPaymentStatus().equalsIgnoreCase("APPROVED"));
+
+        if (explicitlyRejected || !paymentService.isPaymentApproved(request.getTransactionId(), request.getAuthorizationCode())) {
+            throw new IllegalStateException("No se puede crear la orden como pagada sin un pago aprobado previamente en /payments/charge.");
+        }
+
+        if (request.getItems() == null || request.getItems().isEmpty()) {
+            throw new IllegalArgumentException("La orden debe incluir al menos una entrada.");
+        }
+
         User user = null;
 
         if (authenticatedEmail != null && !authenticatedEmail.isBlank()) {
@@ -70,6 +85,8 @@ public class OrderService {
                 .user(user)
                 .paymentMethod(request.getPaymentMethod() != null ? request.getPaymentMethod() : "CARD")
                 .paymentStatus(PaymentStatus.PAID)
+                .transactionId(request.getTransactionId())
+                .authorizationCode(request.getAuthorizationCode())
                 .discountAmount(request.getDiscountAmount() != null ? request.getDiscountAmount() : 0.0)
                 .totalAmount(0.0)
                 .build();
@@ -79,23 +96,39 @@ public class OrderService {
         List<Ticket> ticketsCreated = new ArrayList<>();
 
         for (OrderItemRequest item : request.getItems()) {
+            if (item.getTicketTypeId() == null) {
+                throw new IllegalArgumentException("El ID del tipo de entrada es obligatorio.");
+            }
+            if (item.getQuantity() == null || item.getQuantity() <= 0) {
+                throw new IllegalArgumentException("La cantidad de entradas debe ser mayor a cero.");
+            }
+
+            // Buscar estrictamente el tipo de entrada solicitado sin asignar entradas de otro evento
             TicketType ticketType = ticketTypeRepository.findById(item.getTicketTypeId())
-                    .orElseGet(() -> ticketTypeRepository.findAll().stream()
-                            .filter(t -> t.getAvailableCapacity() >= item.getQuantity())
-                            .findFirst()
-                            .orElseGet(() -> ticketTypeRepository.findAll().stream().findFirst()
-                                    .orElseThrow(() -> new IllegalArgumentException("Tipo de entrada no encontrado"))));
+                    .orElseThrow(() -> new IllegalArgumentException("Tipo de entrada no encontrado con ID: " + item.getTicketTypeId()));
+
+            if (!ticketType.isActive()) {
+                throw new IllegalStateException("El tipo de entrada seleccionado ya no está disponible: " + ticketType.getName());
+            }
+
+            if (item.getEventId() != null) {
+                Long ticketEventId = ticketType.getEvent() != null ? ticketType.getEvent().getId() : null;
+                if (!item.getEventId().equals(ticketEventId)) {
+                    throw new IllegalArgumentException("El tipo de entrada (ID " + item.getTicketTypeId() + ") no pertenece al evento especificado (ID " + item.getEventId() + ").");
+                }
+            }
 
             // Validar capacidad
-            if (ticketType.getAvailableCapacity() < item.getQuantity()) {
+            int availableCapacity = ticketType.getAvailableCapacity() != null ? ticketType.getAvailableCapacity() : 0;
+            if (availableCapacity < item.getQuantity()) {
                 throw new IllegalStateException("No hay suficiente capacidad disponible para la entrada: " + ticketType.getName());
             }
 
-            // Descontar capacidad
-            ticketType.setAvailableCapacity(ticketType.getAvailableCapacity() - item.getQuantity());
+            // Descontar capacidad real en MySQL
+            ticketType.setAvailableCapacity(availableCapacity - item.getQuantity());
             ticketTypeRepository.save(ticketType);
 
-            double price = item.getUnitPrice() != null ? item.getUnitPrice() : ticketType.getPrice();
+            double price = (item.getUnitPrice() != null && item.getUnitPrice() > 0) ? item.getUnitPrice() : ticketType.getPrice();
             double subtotal = price * item.getQuantity();
             calculatedTotal += subtotal;
 
@@ -110,7 +143,7 @@ public class OrderService {
 
             OrderDetail savedDetail = orderDetailRepository.save(detail);
 
-            // Generar los tickets digitales individuales
+            // Generar los tickets digitales individuales en MySQL
             for (int i = 0; i < item.getQuantity(); i++) {
                 Ticket ticket = Ticket.builder()
                         .orderDetail(savedDetail)
@@ -122,7 +155,7 @@ public class OrderService {
             detailsToSave.add(savedDetail);
         }
 
-        savedOrder.setTotalAmount(request.getTotalAmount() != null ? request.getTotalAmount() : calculatedTotal);
+        savedOrder.setTotalAmount(request.getTotalAmount() != null && request.getTotalAmount() > 0 ? request.getTotalAmount() : calculatedTotal);
         savedOrder.setOrderDetails(detailsToSave);
         orderRepository.save(savedOrder);
 
@@ -184,39 +217,58 @@ public class OrderService {
                 .id(order.getId())
                 .userId(order.getUser() != null ? order.getUser().getId() : null)
                 .userEmail(order.getUser() != null ? order.getUser().getEmail() : "")
+                .buyerName(order.getUser() != null ? order.getUser().getFullName() : "Cliente")
+                .buyerDocument(order.getUser() != null ? order.getUser().getDni() : "")
                 .totalAmount(order.getTotalAmount())
                 .discountAmount(order.getDiscountAmount())
                 .paymentMethod(order.getPaymentMethod())
-                .paymentStatus(order.getPaymentStatus() != null ? order.getPaymentStatus().name() : "PAID")
+                .paymentStatus(order.getPaymentStatus() != null ? order.getPaymentStatus().name() : PaymentStatus.PENDING.name())
+                .transactionId(order.getTransactionId())
+                .authorizationCode(order.getAuthorizationCode())
                 .createdAt(order.getCreatedAt())
                 .tickets(ticketDTOs)
                 .build();
     }
 
     private TicketResponseDTO mapTicketToDTO(Ticket ticket) {
+        Long eventId = null;
         String eventTitle = "Evento Eventia";
         String eventLocation = "Lima, Perú";
-        String eventDate = "2026-11-20";
+        String eventDate = "";
+        String eventTime = "20:00";
+        String eventImageUrl = null;
+        Long ticketTypeId = null;
         String ticketTypeName = "General";
         Double price = 0.0;
 
         if (ticket.getOrderDetail() != null && ticket.getOrderDetail().getTicketType() != null) {
             TicketType tt = ticket.getOrderDetail().getTicketType();
+            ticketTypeId = tt.getId();
             ticketTypeName = tt.getName();
-            price = tt.getPrice();
+            price = ticket.getOrderDetail().getUnitPrice() != null ? ticket.getOrderDetail().getUnitPrice() : tt.getPrice();
             if (tt.getEvent() != null) {
-                eventTitle = tt.getEvent().getTitle();
-                eventLocation = tt.getEvent().getLocation();
-                eventDate = tt.getEvent().getDate() != null ? tt.getEvent().getDate().toString() : "";
+                Event ev = tt.getEvent();
+                eventId = ev.getId();
+                eventTitle = ev.getTitle();
+                eventLocation = ev.getLocation();
+                eventDate = ev.getDate() != null ? ev.getDate().toString() : "";
+                eventTime = ev.getStartTime() != null
+                        ? String.format("%02d:%02d", ev.getStartTime().getHour(), ev.getStartTime().getMinute())
+                        : "20:00";
+                eventImageUrl = ev.getBannerUrl();
             }
         }
 
         return TicketResponseDTO.builder()
                 .id(ticket.getId())
                 .qrCode(ticket.getQrCode())
+                .eventId(eventId)
                 .eventTitle(eventTitle)
                 .eventLocation(eventLocation)
                 .eventDate(eventDate)
+                .eventTime(eventTime)
+                .eventImageUrl(eventImageUrl)
+                .ticketTypeId(ticketTypeId)
                 .ticketTypeName(ticketTypeName)
                 .price(price)
                 .status(ticket.getStatus() != null ? ticket.getStatus().name() : "VALID")

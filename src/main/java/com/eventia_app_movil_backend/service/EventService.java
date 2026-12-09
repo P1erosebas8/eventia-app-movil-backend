@@ -91,6 +91,7 @@ public class EventService {
         }
 
         String location = dto.getLocation() != null ? dto.getLocation() : (dto.getVenue() != null ? dto.getVenue() : "Lima, Perú");
+        String city = (dto.getCity() != null && !dto.getCity().isBlank()) ? dto.getCity().trim() : extractCityFromLocation(location);
 
         Event event = Event.builder()
                 .title(dto.getTitle())
@@ -101,6 +102,8 @@ public class EventService {
                 .startTime(startTime)
                 .endTime(dto.getEndTime() != null ? dto.getEndTime() : startTime.plusHours(3))
                 .location(location)
+                .city(city)
+                .featured(Boolean.TRUE.equals(dto.getFeatured()))
                 .status(EventStatus.PUBLISHED)
                 .active(true)
                 .category(category)
@@ -199,6 +202,8 @@ public class EventService {
         if (dto.getDescription() != null) event.setDescription(dto.getDescription());
         if (dto.getLocation() != null) event.setLocation(dto.getLocation());
         else if (dto.getVenue() != null) event.setLocation(dto.getVenue());
+        if (dto.getCity() != null && !dto.getCity().isBlank()) event.setCity(dto.getCity().trim());
+        if (dto.getFeatured() != null) event.setFeatured(dto.getFeatured());
 
         if (dto.getDate() != null) event.setDate(dto.getDate());
         if (dto.getStartTime() != null) event.setStartTime(dto.getStartTime());
@@ -336,8 +341,15 @@ public class EventService {
         boolean hasSoldTickets = soldCount > 0;
 
         String categoryName = (event.getCategory() != null) ? event.getCategory().getName() : "General";
-        String organizerName = (event.getOrganizer() != null) ? event.getOrganizer().getFullName() : "Eventia Oficial";
-        String timeStr = (event.getStartTime() != null) ? event.getStartTime().toString() : "20:00";
+        String organizerName = (event.getOrganizer() != null && event.getOrganizer().getFullName() != null && !event.getOrganizer().getFullName().isBlank())
+                ? event.getOrganizer().getFullName()
+                : "Eventia Oficial";
+        String timeStr = (event.getStartTime() != null)
+                ? String.format("%02d:%02d", event.getStartTime().getHour(), event.getStartTime().getMinute())
+                : "20:00";
+        String city = (event.getCity() != null && !event.getCity().isBlank())
+                ? event.getCity()
+                : extractCityFromLocation(event.getLocation());
 
         return EventDTO.builder()
                 .id(event.getId())
@@ -349,6 +361,8 @@ public class EventService {
                 .time(timeStr)
                 .location(event.getLocation())
                 .venue(event.getLocation())
+                .city(city)
+                .featured(event.isFeatured())
                 .capacity(event.getCapacity())
                 .bannerUrl(event.getBannerUrl())
                 .imageUrl(event.getBannerUrl())
@@ -364,6 +378,20 @@ public class EventService {
                 .ticketTypes(ticketTypeDTOs)
                 .tickets(ticketTypeDTOs)
                 .build();
+    }
+
+    private String extractCityFromLocation(String location) {
+        if (location == null || location.isBlank()) {
+            return "Lima";
+        }
+        String[] parts = location.split(",");
+        if (parts.length > 1) {
+            String last = parts[parts.length - 1].trim();
+            if (!last.isBlank()) {
+                return last;
+            }
+        }
+        return "Lima";
     }
 
     public TicketTypeDTO mapToTicketTypeDTO(TicketType tt) {
@@ -446,17 +474,13 @@ public class EventService {
                     }).findFirst().orElse(null);
                 }
 
-                if (found == null && !eventTickets.isEmpty()) {
-                    found = eventTickets.get(0);
-                }
-
                 if (found == null) {
                     return Map.of(
                             "valid", false,
                             "eventId", String.valueOf(eventId),
                             "subtotal", 0.0,
                             "totalTickets", 0,
-                            "message", "Tipo de entrada no encontrado."
+                            "message", "Tipo de entrada no encontrado para este evento."
                     );
                 }
 

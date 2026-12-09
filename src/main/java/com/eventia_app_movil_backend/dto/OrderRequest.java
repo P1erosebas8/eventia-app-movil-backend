@@ -18,6 +18,10 @@ public class OrderRequest {
     private String buyerEmail;
     private String buyerDocument;
     private String paymentMethod;
+    private String paymentStatus;
+    private Boolean paymentApproved;
+    private String transactionId;
+    private String authorizationCode;
     private Double totalAmount;
     private Double discountAmount;
 

@@ -20,5 +20,8 @@ public class PaymentRequest {
     private String cardHolder;
     private Integer installments;
     private Long orderId;
+    private String orderReference;
+    private String gateway;
+    private String description;
 }
 

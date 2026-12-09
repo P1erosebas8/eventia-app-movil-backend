@@ -11,6 +11,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class OrderItemRequest {
+    private Long eventId;
+
     @NotNull(message = "El ID del tipo de entrada es requerido")
     private Long ticketTypeId;
 

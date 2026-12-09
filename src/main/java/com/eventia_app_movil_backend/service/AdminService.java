@@ -43,8 +43,8 @@ public class AdminService {
         Map<Long, Double> eventRevenueMap = new HashMap<>();
 
         for (Order order : orders) {
-            // Contabilizar si está pagada o sin estado explícito
-            if (order.getPaymentStatus() == PaymentStatus.PAID || order.getPaymentStatus() == null) {
+            // Contabilizar únicamente órdenes efectivamente pagadas
+            if (order.getPaymentStatus() == PaymentStatus.PAID) {
                 totalRevenue += (order.getTotalAmount() != null ? order.getTotalAmount() : 0.0);
 
                 if (order.getOrderDetails() != null) {
