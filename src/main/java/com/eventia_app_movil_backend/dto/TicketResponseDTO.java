@@ -15,9 +15,13 @@ import java.util.List;
 public class TicketResponseDTO {
     private Long id;
     private String qrCode;
+    private Long eventId;
     private String eventTitle;
     private String eventLocation;
     private String eventDate;
+    private String eventTime;
+    private String eventImageUrl;
+    private Long ticketTypeId;
     private String ticketTypeName;
     private Double price;
     private String status;

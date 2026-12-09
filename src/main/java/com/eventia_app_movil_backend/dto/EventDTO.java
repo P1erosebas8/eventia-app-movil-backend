@@ -22,6 +22,8 @@ public class EventDTO {
     private LocalTime endTime;
     private String location;
     private String venue;
+    private String city;
+    private Boolean featured;
     private Integer capacity;
     private String bannerUrl;
     private String imageUrl;

@@ -16,10 +16,14 @@ public class OrderResponse {
     private Long id;
     private Long userId;
     private String userEmail;
+    private String buyerName;
+    private String buyerDocument;
     private Double totalAmount;
     private Double discountAmount;
     private String paymentMethod;
     private String paymentStatus;
+    private String transactionId;
+    private String authorizationCode;
     private LocalDateTime createdAt;
     private List<TicketResponseDTO> tickets;
 }
